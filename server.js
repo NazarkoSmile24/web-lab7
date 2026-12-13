@@ -3,6 +3,9 @@ import { program } from 'commander';
 import dotenv from 'dotenv';
 import fs from 'node:fs/promises';
 import pg from 'pg';
+import multer from 'multer';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 dotenv.config({ quiet: true });
 
@@ -22,12 +25,205 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const app = express();
 
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 5 * 1024 * 1024
+    }
+});
+
+class HttpError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+function requireType(type) {
+    return (req, res, next) => {
+        if (!req.is(type)) {
+            return next(
+                new HttpError(415, 'Unsupported content type')
+            );
+        }
+
+        next();
+    };
+}
+
 const pool = new pg.Pool({
     host: process.env.DB_HOST,
     port: Number(process.env.DB_PORT),
     database: process.env.POSTGRES_DB,
     user: process.env.POSTGRES_USER,
     password: process.env.POSTGRES_PASSWORD
+});
+
+function toItem(row) {
+    return {
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        photoUrl: row.photo_filename
+            ? `/api/items/${row.id}/photo`
+            : null
+    };
+}
+
+function detectPhotoType(buffer) {
+    if (
+        buffer.length >= 3 &&
+        buffer[0] === 0xff &&
+        buffer[1] === 0xd8 &&
+        buffer[2] === 0xff
+    ) {
+        return { extension: 'jpg', mime: 'image/jpeg' };
+    }
+
+    if (
+        buffer.length >= 8 &&
+        buffer.subarray(0, 8).equals(
+            Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+        )
+    ) {
+        return { extension: 'png', mime: 'image/png' };
+    }
+
+    if (
+        buffer.length >= 12 &&
+        buffer.toString('ascii', 0, 4) === 'RIFF' &&
+        buffer.toString('ascii', 8, 12) === 'WEBP'
+    ) {
+        return { extension: 'webp', mime: 'image/webp' };
+    }
+
+    return null;
+}
+
+async function savePhoto(file) {
+    if (!file) {
+        return null;
+    }
+
+    const type = detectPhotoType(file.buffer);
+
+    if (!type) {
+        throw new HttpError(415, 'Unsupported image format');
+    }
+
+    const filename = `${randomUUID()}.${type.extension}`;
+
+    await fs.writeFile(
+        path.join(options.photos, filename),
+        file.buffer,
+        { flag: 'wx' }
+    );
+
+    return {
+        filename,
+        mimetype: type.mime
+    };
+}
+
+async function removePhoto(filename) {
+    if (filename) {
+        await fs.rm(
+            path.join(options.photos, filename),
+            { force: true }
+        );
+    }
+}
+
+app.post(
+    '/api/items',
+    requireType('multipart/form-data'),
+    upload.single('photo'),
+    async (req, res) => {
+        const name = req.body.inventory_name;
+        const description = req.body.description ?? '';
+
+        if (
+            typeof name !== 'string' ||
+            !name.trim() ||
+            name.trim().length > 255
+        ) {
+            throw new HttpError(
+                400,
+                'Name is required and must not exceed 255 characters'
+            );
+        }
+
+        if (typeof description !== 'string') {
+            throw new HttpError(400, 'Invalid description');
+        }
+
+        const photo = await savePhoto(req.file);
+
+        let result;
+
+        try {
+            result = await pool.query(
+                `INSERT INTO items
+                    (name, description, photo_filename, photo_mimetype)
+                 VALUES ($1, $2, $3, $4)
+                 RETURNING *`,
+                [
+                    name.trim(),
+                    description,
+                    photo?.filename ?? null,
+                    photo?.mimetype ?? null
+                ]
+            );
+        } catch (error) {
+            await removePhoto(photo?.filename);
+            throw error;
+        }
+
+        const item = toItem(result.rows[0]);
+
+        res
+            .location(`/api/items/${item.id}`)
+            .status(201)
+            .json(item);
+    }
+);
+
+app.use((error, req, res, next) => {
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    if (error instanceof multer.MulterError) {
+        const status = [
+            'LIMIT_FILE_SIZE',
+            'LIMIT_FIELD_VALUE'
+        ].includes(error.code) ? 413 : 400;
+
+        return res.status(status).json({
+            error: error.message
+        });
+    }
+
+    if (error instanceof HttpError) {
+        return res.status(error.status).json({
+            error: error.message
+        });
+    }
+
+    if (
+        error.message?.includes('Multipart:') ||
+        error.message === 'Unexpected end of form'
+    ) {
+        return res.status(400).json({
+            error: 'Invalid multipart form'
+        });
+    }
+
+    console.error(error);
+
+    res.status(500).json({
+        error: 'Internal server error'
+    });
 });
 
 async function start() {
