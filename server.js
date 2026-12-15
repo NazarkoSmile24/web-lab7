@@ -6,6 +6,8 @@ import pg from 'pg';
 import multer from 'multer';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import swaggerUi from 'swagger-ui-express';
+import openapi from './openapi.js';
 
 dotenv.config({ quiet: true });
 
@@ -507,6 +509,17 @@ app.all(
     '/search',
     methodNotAllowed(['GET', 'HEAD', 'POST'])
 );
+
+app.all('/docs/', (req, res, next) => {
+    if (!['GET', 'HEAD'].includes(req.method)) {
+        return methodNotAllowed(['GET', 'HEAD'])(req, res);
+    }
+
+    next();
+});
+
+app.use('/docs', swaggerUi.serve);
+app.get('/docs/', swaggerUi.setup(openapi));
 
 app.use((req, res) => {
     res.status(404).json({
