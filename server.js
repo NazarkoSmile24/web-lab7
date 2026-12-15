@@ -291,6 +291,43 @@ app.patch(
     }
 );
 
+app.get('/api/items/:id/photo', async (req, res) => {
+    const id = parseId(req.params.id);
+
+    const result = await pool.query(
+        'SELECT * FROM items WHERE id = $1',
+        [id]
+    );
+
+    if (result.rows.length === 0) {
+        throw new HttpError(404, 'Item not found');
+    }
+
+    const item = result.rows[0];
+
+    if (!item.photo_filename) {
+        throw new HttpError(404, 'Photo not found');
+    }
+
+    let photo;
+
+    try {
+        photo = await fs.readFile(
+            path.join(options.photos, item.photo_filename)
+        );
+    } catch (error) {
+        if (error.code === 'ENOENT') {
+            throw new HttpError(404, 'Photo not found');
+        }
+
+        throw error;
+    }
+
+    res.set('Content-Type', item.photo_mimetype);
+    res.set('Content-Disposition', 'inline');
+    res.status(200).send(photo);
+});
+
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
