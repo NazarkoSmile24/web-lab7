@@ -577,7 +577,8 @@ async function start() {
     await pool.query('SELECT 1');
 
     console.log('Connected to PostgreSQL');
-
+    
+    // PostgreSQL connection established successfully.
     app.listen(port, options.host, () => {
         console.log(`Server running on http://${options.host}:${port}`);
         console.log(`Photos directory: ${options.photos}`);

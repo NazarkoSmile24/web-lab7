@@ -19,7 +19,18 @@ services:
     env_file:
       - .env
     command:
-      - node
+      - ./node_modules/.bin/nodemon
+      - --legacy-watch
+      - --watch
+      - server.js
+      - --watch
+      - openapi.js
+      - --watch
+      - forms
+      - --ext
+      - js,html
+      - --exec
+      - "node --inspect=0.0.0.0:9229"
       - server.js
       - --host
       - "${HOST}"
@@ -29,7 +40,10 @@ services:
       - "${PHOTOS_DIR}"
     ports:
       - "${PORT}:${PORT}"
+      - "127.0.0.1:9229:9229"
     volumes:
+      - .:/app
+      - /app/node_modules
       - photos_data:${PHOTOS_DIR}
     depends_on:
       db:
