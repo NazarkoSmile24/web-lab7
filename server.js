@@ -402,6 +402,12 @@ app.delete('/api/items/:id', async (req, res) => {
     res.status(204).end();
 });
 
+app.get('/register', (req, res) => {
+    res.sendFile(
+        path.resolve('forms', 'RegisterForm.html')
+    );
+});
+
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
