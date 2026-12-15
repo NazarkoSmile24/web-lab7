@@ -408,6 +408,71 @@ app.get('/register', (req, res) => {
     );
 });
 
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+
+app.get('/search', (req, res) => {
+    res.sendFile(
+        path.resolve('forms', 'SearchForm.html')
+    );
+});
+
+app.post(
+    '/search',
+    requireType('application/x-www-form-urlencoded'),
+    express.urlencoded({
+        extended: false,
+        limit: '100kb'
+    }),
+    async (req, res) => {
+        if (typeof req.body?.id !== 'string') {
+            throw new HttpError(400, 'Invalid item ID');
+        }
+
+        const id = parseId(req.body.id);
+        const includePhoto = req.body.includePhoto === 'on';
+
+        const result = await pool.query(
+            'SELECT * FROM items WHERE id = $1',
+            [id]
+        );
+
+        if (result.rows.length === 0) {
+            throw new HttpError(404, 'Item not found');
+        }
+
+        const item = toItem(result.rows[0]);
+
+        const photoLink = includePhoto && item.photoUrl
+            ? `<p><a href="${item.photoUrl}">Переглянути фотографію</a></p>`
+            : '';
+
+        res.status(200).type('html').send(`
+            <!DOCTYPE html>
+            <html lang="uk">
+            <head>
+                <meta charset="UTF-8">
+                <title>Результат пошуку</title>
+            </head>
+            <body>
+                <h2>Результат пошуку</h2>
+                <p>ID: ${item.id}</p>
+                <p>Назва: ${escapeHtml(item.name)}</p>
+                <p>Опис: ${escapeHtml(item.description)}</p>
+                ${photoLink}
+                <p><a href="/search">Повернутися до пошуку</a></p>
+            </body>
+            </html>
+        `);
+    }
+);
+
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
