@@ -328,6 +328,63 @@ app.get('/api/items/:id/photo', async (req, res) => {
     res.status(200).send(photo);
 });
 
+app.put(
+    '/api/items/:id/photo',
+    requireType('multipart/form-data'),
+    upload.single('photo'),
+    async (req, res) => {
+        const id = parseId(req.params.id);
+
+        if (!req.file) {
+            throw new HttpError(400, 'Photo is required');
+        }
+
+        const client = await pool.connect();
+
+        let photo = null;
+        let oldFilename = null;
+
+        try {
+            await client.query('BEGIN');
+
+            const result = await client.query(
+                'SELECT * FROM items WHERE id = $1 FOR UPDATE',
+                [id]
+            );
+
+            if (result.rows.length === 0) {
+                throw new HttpError(404, 'Item not found');
+            }
+
+            oldFilename = result.rows[0].photo_filename;
+
+            photo = await savePhoto(req.file);
+
+            await client.query(
+                `UPDATE items
+                 SET photo_filename = $1,
+                     photo_mimetype = $2
+                 WHERE id = $3`,
+                [photo.filename, photo.mimetype, id]
+            );
+
+            await client.query('COMMIT');
+
+        } catch (error) {
+            await client.query('ROLLBACK');
+            await removePhoto(photo?.filename);
+            throw error;
+
+        } finally {
+            client.release();
+        }
+
+        await removePhoto(oldFilename);
+
+        res.status(204).end();
+    }
+);
+
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
