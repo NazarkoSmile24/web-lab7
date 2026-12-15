@@ -473,6 +473,47 @@ app.post(
     }
 );
 
+function methodNotAllowed(methods) {
+    return (req, res) => {
+        res.set('Allow', methods.join(', '));
+
+        res.status(405).json({
+            error: 'Method not allowed'
+        });
+    };
+}
+
+app.all(
+    '/api/items',
+    methodNotAllowed(['GET', 'HEAD', 'POST'])
+);
+
+app.all(
+    '/api/items/:id',
+    methodNotAllowed(['GET', 'HEAD', 'PATCH', 'DELETE'])
+);
+
+app.all(
+    '/api/items/:id/photo',
+    methodNotAllowed(['GET', 'HEAD', 'PUT'])
+);
+
+app.all(
+    '/register',
+    methodNotAllowed(['GET', 'HEAD'])
+);
+
+app.all(
+    '/search',
+    methodNotAllowed(['GET', 'HEAD', 'POST'])
+);
+
+app.use((req, res) => {
+    res.status(404).json({
+        error: 'Route not found'
+    });
+});
+
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
