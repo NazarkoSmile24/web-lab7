@@ -385,6 +385,23 @@ app.put(
     }
 );
 
+app.delete('/api/items/:id', async (req, res) => {
+    const id = parseId(req.params.id);
+
+    const result = await pool.query(
+        'DELETE FROM items WHERE id = $1 RETURNING *',
+        [id]
+    );
+
+    if (result.rows.length === 0) {
+        throw new HttpError(404, 'Item not found');
+    }
+
+    await removePhoto(result.rows[0].photo_filename);
+
+    res.status(204).end();
+});
+
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
