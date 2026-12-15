@@ -229,6 +229,68 @@ function parseId(value) {
     return id;
 }
 
+app.patch(
+    '/api/items/:id',
+    requireType('application/json'),
+    express.json({ limit: '100kb' }),
+    async (req, res) => {
+        const id = parseId(req.params.id);
+        const body = req.body;
+
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            throw new HttpError(400, 'Invalid request body');
+        }
+
+        const fields = Object.keys(body);
+
+        if (
+            fields.length === 0 ||
+            fields.some(field => !['name', 'description'].includes(field))
+        ) {
+            throw new HttpError(400, 'Invalid fields');
+        }
+
+        const { name, description } = body;
+
+        if (
+            fields.includes('name') &&
+            (
+                typeof name !== 'string' ||
+                !name.trim() ||
+                name.trim().length > 255
+            )
+        ) {
+            throw new HttpError(400, 'Invalid name');
+        }
+
+        if (
+            fields.includes('description') &&
+            typeof description !== 'string'
+        ) {
+            throw new HttpError(400, 'Invalid description');
+        }
+
+        const result = await pool.query(
+            `UPDATE items
+             SET name = COALESCE($1, name),
+                 description = COALESCE($2, description)
+             WHERE id = $3
+             RETURNING *`,
+            [
+                name?.trim() ?? null,
+                description ?? null,
+                id
+            ]
+        );
+
+        if (result.rows.length === 0) {
+            throw new HttpError(404, 'Item not found');
+        }
+
+        res.status(200).json(toItem(result.rows[0]));
+    }
+);
+
 app.use((error, req, res, next) => {
     if (res.headersSent) {
         return next(error);
@@ -257,6 +319,12 @@ app.use((error, req, res, next) => {
     ) {
         return res.status(400).json({
             error: 'Invalid multipart form'
+        });
+    }
+
+    if ([400, 413, 415].includes(error.status)) {
+        return res.status(error.status).json({
+            error: error.message
         });
     }
 
